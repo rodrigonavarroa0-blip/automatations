@@ -1,0 +1,123 @@
+{
+  "name": "Tool - buscar_internet",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "consulta",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -320,
+        0
+      ],
+      "id": "9f66a20f-9aca-4b16-8734-df55a8801b2c",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key={{ $env.GEMINI_API_KEY }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ role: 'user', parts: [{ text: `Busca informacion actualizada sobre: ${$json.consulta}. Responde en espanol, conciso, con los datos concretos y la fecha si aplica.` }] }], tools: [{ google_search: {} }] }) }}",
+        "options": {
+          "timeout": 25000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -100,
+        0
+      ],
+      "id": "a388c58d-53c5-4029-930b-2ad4780112a4",
+      "name": "Gemini Search",
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extrae el texto y las fuentes del grounding de Gemini.\nconst resp = $input.first().json;\nconst consulta = $('When Executed by Another Workflow').first().json.consulta;\n\nconst cand = resp?.candidates?.[0];\nconst text = (cand?.content?.parts || []).map(p => p.text).filter(Boolean).join('\\n').trim();\n\nif (!text) {\n  const reason = cand?.finishReason || resp?.promptFeedback?.blockReason || 'sin resultados';\n  return [{ json: { resultado: `No obtuve resultados para \"${consulta}\" (motivo: ${reason}).` } }];\n}\n\n// Fuentes del grounding de Google Search.\nconst chunks = cand?.groundingMetadata?.groundingChunks || [];\nconst fuentes = chunks\n  .map(c => c.web)\n  .filter(Boolean)\n  .map(w => `- ${w.title || w.uri}: ${w.uri}`)\n  .slice(0, 5);\n\nlet salida = text.slice(0, 3000);\nif (fuentes.length) salida += `\\n\\n*Fuentes:*\\n${fuentes.join('\\n')}`;\n\nreturn [{ json: { resultado: salida } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        -80
+      ],
+      "id": "25ba08e9-1b84-464a-9b8d-e4482fb33724",
+      "name": "Formatear Resultado"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "58961d83-dd72-4098-babf-06ac85cf4b55",
+              "name": "resultado",
+              "type": "string",
+              "value": "=No pude completar la busqueda web: {{ ($json.error?.message || 'error desconocido').toString().slice(0,200) }}. Avisale al usuario en vez de inventar datos."
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        120,
+        120
+      ],
+      "id": "a12d65bb-c3c1-4ae2-b8c9-f1e4690e0f90",
+      "name": "Return Error"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Gemini Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Search": {
+      "main": [
+        [
+          {
+            "node": "Formatear Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Montevideo"
+  },
+  "active": true
+}

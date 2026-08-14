@@ -1,0 +1,124 @@
+{
+  "name": "Tool - ejecutar_codigo",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "language",
+              "type": "string"
+            },
+            {
+              "name": "code",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -320,
+        0
+      ],
+      "id": "0603a9d8-a737-4e66-aa76-c62180bc91a0",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ejecuta codigo en un contenedor Docker efimero y aislado.\n// Requiere en el host de n8n: NODE_FUNCTION_ALLOW_BUILTIN=child_process,fs,path,os\n// y acceso al socket de Docker.\nconst { spawnSync } = require('child_process');\nconst fs = require('fs');\nconst path = require('path');\n\nconst inp = $input.first().json;\nconst language = String(inp.language || 'javascript').toLowerCase().trim();\nlet code = String(inp.code || '');\n\n// El LLM manda backticks a veces aunque le digas que no.\nconst fence = code.match(/```[a-zA-Z]*\\n([\\s\\S]*?)```/);\nif (fence) code = fence[1];\ncode = code.trim();\n\nif (!code) {\n  return [{ json: { ok: false, error: 'No se recibio codigo. Enviar el campo \"code\" con el fuente completo.' } }];\n}\n\nconst RUNNERS = {\n  python:     { file: 'main.py',    cmd: ['python3', 'main.py'] },\n  python3:    { file: 'main.py',    cmd: ['python3', 'main.py'] },\n  javascript: { file: 'main.js',    cmd: ['node', 'main.js'] },\n  js:         { file: 'main.js',    cmd: ['node', 'main.js'] },\n  node:       { file: 'main.js',    cmd: ['node', 'main.js'] },\n  typescript: { file: 'main.ts',    cmd: ['npx', '--no-install', 'tsx', 'main.ts'] },\n  ts:         { file: 'main.ts',    cmd: ['npx', '--no-install', 'tsx', 'main.ts'] },\n  bash:       { file: 'script.sh',  cmd: ['bash', 'script.sh'] },\n  sh:         { file: 'script.sh',  cmd: ['bash', 'script.sh'] },\n};\n\nconst runner = RUNNERS[language];\nif (!runner) {\n  return [{ json: { ok: false, error: `Lenguaje no soportado: \"${language}\". Usar python, javascript, typescript o bash.` } }];\n}\n\nconst WORKSPACE = process.env.WORKSPACE_BASE_PATH || '/home/rodri/automatations';\nconst taskId = 'exec-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);\nconst workDir = path.join(WORKSPACE, 'workspace_data', taskId);\n\nlet result;\ntry {\n  fs.mkdirSync(workDir, { recursive: true });\n  fs.writeFileSync(path.join(workDir, runner.file), code, 'utf8');\n\n  // spawnSync con array de argumentos: sin shell, sin inyeccion por comillas.\n  const args = [\n    'run', '--rm',\n    '--name', 'sandbox-' + taskId,\n    '--network', 'none',\n    '--memory', '512m',\n    '--cpus', '1.0',\n    '--pids-limit', '100',\n    '--read-only',\n    '--tmpfs', '/tmp:rw,noexec,nosuid,size=64m',\n    '--cap-drop', 'ALL',\n    '--security-opt', 'no-new-privileges',\n    '-v', `${workDir}:/workspace:rw`,\n    '-w', '/workspace',\n    'autonomous-dev-sandbox:latest',\n    ...runner.cmd\n  ];\n\n  const r = spawnSync('docker', args, {\n    encoding: 'utf8',\n    timeout: 30000,\n    maxBuffer: 4 * 1024 * 1024,\n  });\n\n  // timeout -> matar el contenedor huerfano, si no queda comiendo CPU.\n  if (r.error && r.error.code === 'ETIMEDOUT') {\n    spawnSync('docker', ['kill', 'sandbox-' + taskId], { encoding: 'utf8', timeout: 5000 });\n    result = { ok: false, language, exitCode: null, stdout: (r.stdout || '').slice(0, 2000),\n               stderr: 'Timeout: la ejecucion supero los 30 segundos y fue abortada.' };\n  } else if (r.error) {\n    result = { ok: false, language, exitCode: null, stdout: '',\n               stderr: `No se pudo lanzar Docker: ${r.error.message}` };\n  } else {\n    result = {\n      ok: r.status === 0,\n      language,\n      exitCode: r.status,\n      stdout: (r.stdout || '').slice(0, 3000),\n      stderr: (r.stderr || '').slice(0, 1500),\n    };\n  }\n} catch (e) {\n  result = { ok: false, language, exitCode: null, stdout: '', stderr: `Error interno: ${e.message}` };\n} finally {\n  try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (e) { /* best effort */ }\n}\n\nreturn [{ json: result }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        0
+      ],
+      "id": "abd756f0-5ba9-43c2-bade-c11d9e323c4a",
+      "name": "Ejecutar en Docker"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "02a7f11d-d40d-476e-b4c6-d7290ea95091",
+              "name": "ok",
+              "type": "boolean",
+              "value": "={{ $json.ok }}"
+            },
+            {
+              "id": "01a560cc-e1b4-4baa-9dd6-2727a3e3012a",
+              "name": "language",
+              "type": "string",
+              "value": "={{ $json.language }}"
+            },
+            {
+              "id": "116b9062-5d3b-4612-abde-b9a15ad4fc49",
+              "name": "exitCode",
+              "type": "string",
+              "value": "={{ $json.exitCode }}"
+            },
+            {
+              "id": "42f29807-0db4-4a7e-8ee0-6f7612243f38",
+              "name": "stdout",
+              "type": "string",
+              "value": "={{ $json.stdout }}"
+            },
+            {
+              "id": "2c118f09-1ebc-4a2e-8ce9-69b459338ca8",
+              "name": "stderr",
+              "type": "string",
+              "value": "={{ $json.stderr || $json.error }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        120,
+        0
+      ],
+      "id": "0618866d-32f3-4b51-b37b-7fad2e5a8322",
+      "name": "Return"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Ejecutar en Docker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar en Docker": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Montevideo"
+  },
+  "pinData": {},
+  "meta": {
+    "description": "Sub-workflow tool. Entradas: language (string), code (string). Salida: { ok, language, exitCode, stdout, stderr }. Ejecuta codigo en Docker aislado sin red. Requiere NODE_FUNCTION_ALLOW_BUILTIN=child_process,fs,path,os y acceso al socket Docker."
+  }
+}

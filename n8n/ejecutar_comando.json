@@ -1,0 +1,120 @@
+{
+  "name": "Tool - ejecutar_comando",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "command",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -320,
+        0
+      ],
+      "id": "ec83729d-7898-4278-a324-0b767103b802",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ejecuta un comando bash en el host, con blindaje contra comandos catastroficos.\n// OJO: una blocklist NO es una frontera de seguridad real. La frontera real es\n// correr n8n como usuario sin privilegios y sin sudo NOPASSWD.\nconst { spawnSync } = require('child_process');\n\nconst command = String($input.first().json.command || '').trim();\nconst WORKSPACE = process.env.WORKSPACE_BASE_PATH || '/home/rodri/automatations';\n\nif (!command) {\n  return [{ json: { ok: false, command, error: 'No se recibio comando.' } }];\n}\n\n// Patrones catastroficos. Regex, no includes(): \"rm  -fr /\" tambien cuenta.\nconst BLOCKED = [\n  { re: /\\brm\\s+(-[a-zA-Z]*\\s+)*-?[a-zA-Z]*[rf][a-zA-Z]*\\s+(--no-preserve-root\\s+)?\\/(\\s|$|\\*)/, why: 'rm recursivo sobre la raiz' },\n  { re: /\\bmkfs(\\.\\w+)?\\b/,                     why: 'formateo de sistema de archivos' },\n  { re: /\\bdd\\s+.*\\bof=\\/dev\\//,                why: 'escritura directa a un dispositivo de bloque' },\n  { re: /:\\s*\\(\\s*\\)\\s*\\{.*\\|.*&\\s*\\}\\s*;?\\s*:/, why: 'fork bomb' },\n  { re: /\\bchmod\\s+(-[a-zA-Z]+\\s+)*777\\s+\\/(\\s|$)/, why: 'chmod 777 sobre la raiz' },\n  { re: /\\bchown\\s+(-[a-zA-Z]+\\s+)*\\S+\\s+\\/(\\s|$)/, why: 'chown sobre la raiz' },\n  { re: />\\s*\\/dev\\/[sh]d[a-z]/,                why: 'redireccion a un disco crudo' },\n  { re: /\\b(shutdown|poweroff|halt|reboot)\\b/,  why: 'apagado o reinicio del servidor' },\n  { re: /\\bsudo\\b/,                             why: 'escalada de privilegios' },\n  { re: /\\b(curl|wget)\\b[^|]*\\|\\s*(sudo\\s+)?(ba)?sh\\b/, why: 'descarga tuberia a shell' },\n  { re: /\\bhistory\\s+-c\\b|>\\s*~?\\/?\\.bash_history/, why: 'borrado de historial' },\n];\n\nfor (const b of BLOCKED) {\n  if (b.re.test(command)) {\n    return [{ json: {\n      ok: false, blocked: true, command,\n      error: `Comando bloqueado por el blindaje de seguridad (${b.why}). No intentes reformularlo para esquivar el bloqueo: explicaselo al usuario y pedile que lo haga manualmente si de verdad lo necesita.`\n    }}];\n  }\n}\n\nconst r = spawnSync('bash', ['-lc', command], {\n  encoding: 'utf8',\n  timeout: 30000,\n  cwd: WORKSPACE,\n  maxBuffer: 4 * 1024 * 1024,\n  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', DEBIAN_FRONTEND: 'noninteractive' },\n});\n\nif (r.error && r.error.code === 'ETIMEDOUT') {\n  return [{ json: { ok: false, command, exitCode: null, stdout: (r.stdout || '').slice(0, 2000),\n                    stderr: 'Timeout: el comando supero los 30 segundos y fue abortado.' } }];\n}\nif (r.error) {\n  return [{ json: { ok: false, command, exitCode: null, stdout: '', stderr: r.error.message } }];\n}\n\nreturn [{ json: {\n  ok: r.status === 0,\n  command,\n  exitCode: r.status,\n  stdout: (r.stdout || '').slice(0, 3000),\n  stderr: (r.stderr || '').slice(0, 1500),\n}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        0
+      ],
+      "id": "df782f83-8d55-403f-a5d8-04f9a4562eaa",
+      "name": "Ejecutar Comando"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "abce844b-f45c-41d0-bffb-796df0b0441a",
+              "name": "ok",
+              "type": "boolean",
+              "value": "={{ $json.ok }}"
+            },
+            {
+              "id": "d2255c38-cd7c-4a01-98fb-f0138eeea8c3",
+              "name": "command",
+              "type": "string",
+              "value": "={{ $json.command }}"
+            },
+            {
+              "id": "3ca9dfee-a013-454b-9c91-f28e2fcec2fc",
+              "name": "exitCode",
+              "type": "string",
+              "value": "={{ $json.exitCode }}"
+            },
+            {
+              "id": "b674b4dc-07fa-4e12-bdf2-9d0f4fcb8875",
+              "name": "stdout",
+              "type": "string",
+              "value": "={{ $json.stdout }}"
+            },
+            {
+              "id": "25a0ecdd-9ced-435c-ad1d-9f212a5d3f39",
+              "name": "stderr",
+              "type": "string",
+              "value": "={{ $json.stderr || $json.error }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        120,
+        0
+      ],
+      "id": "00f8ad3a-d9d8-4923-8572-2403c665b583",
+      "name": "Return"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Ejecutar Comando",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ejecutar Comando": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Montevideo"
+  },
+  "pinData": {},
+  "meta": {
+    "description": "Sub-workflow tool. Entrada: command (string). Salida: { ok, command, exitCode, stdout, stderr }. Corre bash en el host con cwd en el workspace, timeout 30s y blocklist de comandos catastroficos."
+  }
+}

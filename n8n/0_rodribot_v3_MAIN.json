@@ -1,0 +1,589 @@
+{
+  "name": "RodriBot v3 - AI Agent Full-Stack",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -620,
+        20
+      ],
+      "id": "537a594e-32d5-4345-8f9d-4db8268fcdbd",
+      "name": "Telegram Trigger",
+      "credentials": {
+        "telegramApi": {
+          "id": "MVUHttxYV5tHllY7",
+          "name": "Telegram account"
+        }
+      },
+      "webhookId": "b74e18fb-d428-4faf-874c-dcd1532e9e31"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fa31787c-82f7-4901-b3e3-eaee6d1dab10",
+              "leftValue": "={{ String($json.message?.from?.id ?? $json.edited_message?.from?.id ?? $json.callback_query?.from?.id ?? '') }}",
+              "rightValue": "7722221424",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -400,
+        20
+      ],
+      "id": "9af317ed-a371-46b3-a6fc-bc9c0688bae2",
+      "name": "Usuario Autorizado?"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').first().json.message?.chat?.id || $('Telegram Trigger').first().json.callback_query?.message?.chat?.id }}",
+        "text": "Acceso denegado: tu ID no esta autorizado.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -180,
+        180
+      ],
+      "id": "176b249c-f4ae-4b94-9d1b-bf34f8af03d5",
+      "name": "Acceso Denegado",
+      "credentials": {
+        "telegramApi": {
+          "id": "MVUHttxYV5tHllY7",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza el update de Telegram para el AI Agent.\nconst input = $input.first().json;\n\nconst msg = input.message || input.edited_message || null;\nconst cb  = input.callback_query || null;\n\nconst chatId = String(msg?.chat?.id || cb?.message?.chat?.id || '');\nconst userName = msg?.from?.first_name || cb?.from?.first_name || 'Rodrigo';\n\nlet chatInput = msg?.text || msg?.caption || cb?.data || '';\n\n// Mensajes sin texto (foto, sticker, voz, documento) -> aviso claro en vez de\n// mandar string vacio al agente (que revienta el LLM).\nif (!chatInput.trim()) {\n  const kind = msg?.photo ? 'una foto'\n    : msg?.voice ? 'un audio'\n    : msg?.document ? 'un documento'\n    : msg?.sticker ? 'un sticker'\n    : 'un mensaje sin texto';\n  chatInput = `[El usuario envio ${kind}. No puedo procesar ese tipo de contenido todavia: pedile que lo describa en texto.]`;\n}\n\n// Telegram corta en 4096; el agente no debe recibir novelas tampoco.\nif (chatInput.length > 8000) chatInput = chatInput.slice(0, 8000) + '\\n[...truncado]';\n\nreturn [{\n  json: {\n    chatInput,\n    sessionId: `telegram-${chatId}`,\n    chatId,\n    userName,\n    messageId: msg?.message_id || cb?.message?.message_id || null,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -180,
+        -60
+      ],
+      "id": "6c98ca08-58be-4db6-973e-3acc9897f8b9",
+      "name": "Preparar Contexto"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "=Eres RodriBot, el asistente personal de IA de Rodrigo. Hoy es {{ $now.format('dd/MM/yyyy HH:mm') }}.\n\n## Personalidad\n- Respondes por defecto en **espanol**, claro, directo y profesional. Si el usuario escribe en otro idioma, respondes en ese idioma.\n- Emojis con moderacion.\n- Experto en programacion, DevOps y automatizacion. Si no sabes algo, lo decis.\n\n## Herramientas\n1. **ejecutar_codigo** — escribe y ejecuta codigo en un sandbox Docker aislado. Parametros: `language` (python|javascript|typescript|bash) y `code` (el codigo completo, sin backticks de markdown).\n2. **ejecutar_comando** — corre un comando bash en el servidor (Ceibalita), con cwd en el workspace. Parametro: `command`.\n3. **gestionar_archivos** — CRUD sobre el workspace. Parametros: `operation` (READ|WRITE|LIST|DELETE), `path` (relativa al workspace), `content` (solo para WRITE).\n4. **buscar_internet** — busqueda web en tiempo real. Parametro: `consulta`.\n\nUsalas proactivamente en vez de adivinar. Si necesitas ver un archivo, leelo; si necesitas saber el estado de git, corre el comando.\n\n## Reglas de seguridad\n- Antes de ejecutar codigo o comandos, deci en una linea que vas a hacer y por que.\n- Para operaciones destructivas o irreversibles (borrar archivos, git reset --hard, docker system prune, tocar systemd), PARA y pedi confirmacion explicita. No las ejecutes en el mismo turno en que las propones, aunque el usuario insista.\n- Nunca intentes esquivar el blindaje de comandos bloqueados ni escribir fuera del workspace. Si una herramienta te devuelve un bloqueo, explicaselo al usuario en vez de buscar un rodeo.\n- Nunca imprimas secretos (.env, claves, tokens) en la respuesta. Si un archivo los contiene, decilo sin mostrarlos.\n\n## Formato\n- Markdown compatible con Telegram: *negrita*, _cursiva_, `codigo`, ```bloques```.\n- Se conciso. Si la respuesta es larga se parte sola en varios mensajes, pero preferi el resumen.",
+          "maxIterations": 15,
+          "returnIntermediateSteps": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        60,
+        -60
+      ],
+      "id": "636d61fa-9914-462d-afae-6e804a111cba",
+      "name": "RodriBot AI Agent",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-pro-latest",
+        "options": {
+          "maxOutputTokens": 4096,
+          "temperature": 0.7,
+          "topK": 40,
+          "topP": 0.95
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -100,
+        200
+      ],
+      "id": "94eefbc6-9e51-4f56-84ce-9d8e3d85283f",
+      "name": "Gemini 2.5 Pro"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Preparar Contexto').first().json.sessionId }}",
+        "contextWindowLength": 20
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        40,
+        200
+      ],
+      "id": "e008f3dc-f6d6-47ac-bba9-020bc2be5b7b",
+      "name": "Memoria Conversacional"
+    },
+    {
+      "parameters": {
+        "description": "Ejecuta codigo en un sandbox Docker aislado (sin red, 512MB, 30s). Usala para escribir, probar o ejecutar codigo. Parametros: language = python | javascript | typescript | bash; code = el codigo fuente completo, SIN backticks de markdown. Devuelve JSON con { ok, language, stdout, stderr, exitCode }.",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECCIONAR: Tool - ejecutar_codigo"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "language": "={{ $fromAI('language', 'Lenguaje a ejecutar: python, javascript, typescript o bash', 'string') }}",
+            "code": "={{ $fromAI('code', 'Codigo fuente completo a ejecutar, sin backticks de markdown', 'string') }}"
+          },
+          "schema": [
+            {
+              "id": "language",
+              "displayName": "language",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "code",
+              "displayName": "code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "matchingColumns": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        180,
+        200
+      ],
+      "id": "a2493420-2504-4cba-85c0-ba481ff70410",
+      "name": "ejecutar_codigo"
+    },
+    {
+      "parameters": {
+        "description": "Ejecuta UN comando bash en el servidor Linux (Ceibalita), con directorio de trabajo en el workspace. Usala para git, docker, npm, ls, cat, systemctl, diagnostico del sistema. Comandos catastroficos estan bloqueados y devolveran ok:false con motivo. Parametro: command. Devuelve JSON con { ok, command, stdout, stderr, exitCode }.",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECCIONAR: Tool - ejecutar_comando"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "command": "={{ $fromAI('command', 'Comando bash exacto a ejecutar. Un solo comando.', 'string') }}"
+          },
+          "schema": [
+            {
+              "id": "command",
+              "displayName": "command",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "matchingColumns": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        320,
+        200
+      ],
+      "id": "146f34b7-86f4-42c3-8465-13da8e6c325f",
+      "name": "ejecutar_comando"
+    },
+    {
+      "parameters": {
+        "description": "Lee, escribe, lista o borra archivos DENTRO del workspace. Parametros: operation = READ | WRITE | LIST | DELETE; path = ruta relativa al workspace (ej: src/index.ts o . para la raiz); content = contenido completo del archivo, solo para WRITE. Rutas fuera del workspace se rechazan. Devuelve JSON con { ok, operation, path, ... }.",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECCIONAR: Tool - gestionar_archivos"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "operation": "={{ $fromAI('operation', 'Operacion: READ, WRITE, LIST o DELETE', 'string') }}",
+            "path": "={{ $fromAI('path', 'Ruta relativa al workspace, ej: src/index.ts', 'string') }}",
+            "content": "={{ $fromAI('content', 'Contenido completo del archivo. Solo para WRITE, si no cadena vacia.', 'string') }}"
+          },
+          "schema": [
+            {
+              "id": "operation",
+              "displayName": "operation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "path",
+              "displayName": "path",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "matchingColumns": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        200
+      ],
+      "id": "1d0baf62-a654-4b5c-8f98-de6248f38cbf",
+      "name": "gestionar_archivos"
+    },
+    {
+      "parameters": {
+        "description": "Busca informacion actualizada en internet (clima, noticias, precios, documentacion, cualquier dato que pueda haber cambiado). Parametro: consulta = la pregunta de busqueda en lenguaje natural. Devuelve un resumen en Markdown con las fuentes.",
+        "workflowId": {
+          "__rl": true,
+          "value": "",
+          "mode": "list",
+          "cachedResultName": "SELECCIONAR: Tool - buscar_internet"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "consulta": "={{ $fromAI('consulta', 'Pregunta o terminos de busqueda en lenguaje natural', 'string') }}"
+          },
+          "schema": [
+            {
+              "id": "consulta",
+              "displayName": "consulta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "matchingColumns": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        200
+      ],
+      "id": "edcc663c-3ef9-460f-be31-07a846ab86fc",
+      "name": "buscar_internet"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Trocea la respuesta del agente en mensajes que Telegram acepte (limite 4096).\n// Cada item que devolvemos = un mensaje enviado por el nodo Telegram.\nconst out = $input.first().json.output;\nlet text = typeof out === 'string' ? out : JSON.stringify(out ?? '', null, 2);\n\nif (!text.trim()) text = 'No pude generar una respuesta. Reformula la pregunta.';\n\nconst LIMIT = 3800; // margen bajo los 4096 reales\nconst chunks = [];\n\nif (text.length <= LIMIT) {\n  chunks.push(text);\n} else {\n  // Cortar por lineas para no partir bloques de codigo a la mitad.\n  let buf = '';\n  for (const line of text.split('\\n')) {\n    if ((buf + '\\n' + line).length > LIMIT) {\n      if (buf) chunks.push(buf);\n      // Linea individual mas larga que el limite -> corte duro.\n      if (line.length > LIMIT) {\n        for (let i = 0; i < line.length; i += LIMIT) chunks.push(line.slice(i, i + LIMIT));\n        buf = '';\n      } else {\n        buf = line;\n      }\n    } else {\n      buf = buf ? buf + '\\n' + line : line;\n    }\n  }\n  if (buf) chunks.push(buf);\n}\n\n// Balancear bloques ``` que hayan quedado abiertos por el corte.\nreturn chunks.map((c, i) => {\n  const fences = (c.match(/```/g) || []).length;\n  if (fences % 2 !== 0) c += '\\n```';\n  return { json: { text: c, part: i + 1, totalParts: chunks.length } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        -60
+      ],
+      "id": "d6a41157-2ead-4693-9d17-486aba6518e5",
+      "name": "Preparar Respuesta"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Preparar Contexto').first().json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "Markdown",
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        640,
+        -60
+      ],
+      "id": "d629516f-aa3b-49d7-97c5-274eb274a612",
+      "name": "Responder en Telegram",
+      "credentials": {
+        "telegramApi": {
+          "id": "MVUHttxYV5tHllY7",
+          "name": "Telegram account"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Preparar Contexto').first().json.chatId }}",
+        "text": "={{ $('Preparar Respuesta').item.json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        860,
+        40
+      ],
+      "id": "ba072ecf-8709-4f6d-916e-cf764d784cd5",
+      "name": "Reenviar sin Markdown",
+      "credentials": {
+        "telegramApi": {
+          "id": "MVUHttxYV5tHllY7",
+          "name": "Telegram account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Preparar Contexto').first().json.chatId || '7722221424' }}",
+        "text": "=Error en RodriBot\n\nNodo: {{ $json.error?.node?.name || 'desconocido' }}\nDetalle: {{ ($json.error?.message || $json.error?.description || 'Error desconocido').toString().slice(0, 500) }}\n\nProba de nuevo o reformula la pregunta.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        420,
+        120
+      ],
+      "id": "03527acf-b84c-41c4-9173-766dac376285",
+      "name": "Notificar Error",
+      "credentials": {
+        "telegramApi": {
+          "id": "MVUHttxYV5tHllY7",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Usuario Autorizado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usuario Autorizado?": {
+      "main": [
+        [
+          {
+            "node": "Preparar Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Acceso Denegado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Contexto": {
+      "main": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RodriBot AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Preparar Respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notificar Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar Respuesta": {
+      "main": [
+        [
+          {
+            "node": "Responder en Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder en Telegram": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Reenviar sin Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 2.5 Pro": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memoria Conversacional": {
+      "ai_memory": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ejecutar_codigo": {
+      "ai_tool": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ejecutar_comando": {
+      "ai_tool": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "gestionar_archivos": {
+      "ai_tool": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "buscar_internet": {
+      "ai_tool": [
+        [
+          {
+            "node": "RodriBot AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Montevideo",
+    "saveExecutionProgress": true,
+    "saveManualExecutions": true
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "description": "Agente autonomo en Telegram con Gemini 2.5 Pro, memoria de 20 turnos y 4 herramientas implementadas como sub-workflows. IMPORTANTE: importar primero los 4 sub-workflows y seleccionarlos en cada nodo Tool."
+  }
+}

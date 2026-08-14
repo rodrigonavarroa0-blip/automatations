@@ -1,0 +1,104 @@
+{
+  "name": "Tool - gestionar_archivos",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "operation",
+              "type": "string"
+            },
+            {
+              "name": "path",
+              "type": "string"
+            },
+            {
+              "name": "content",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -320,
+        0
+      ],
+      "id": "f8a7f455-d934-46b6-afb9-31fc5676b63d",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// CRUD de archivos confinado al workspace.\nconst fs = require('fs');\nconst path = require('path');\n\nconst inp = $input.first().json;\nconst operation = String(inp.operation || '').trim().toUpperCase();\nconst relPath = String(inp.path || '').trim();\nconst content = inp.content === undefined || inp.content === null ? '' : String(inp.content);\n\nconst BASE = path.resolve(process.env.WORKSPACE_BASE_PATH || '/home/rodri/automatations');\nconst target = path.resolve(BASE, relPath || '.');\n\n// Confinamiento correcto: startsWith(BASE) a secas deja pasar\n// /home/rodri/automatations-otro. Hay que exigir el separador.\nconst inside = target === BASE || target.startsWith(BASE + path.sep);\nif (!inside) {\n  return [{ json: { ok: false, operation, path: relPath,\n    error: `Ruta fuera del workspace. Solo se permiten rutas dentro de ${BASE}.` } }];\n}\n\n// No dejar que el agente lea o pise secretos.\nconst SENSITIVE = /(^|\\/)(\\.env(\\..+)?|\\.git\\/config|id_rsa|id_ed25519|.*\\.pem|.*\\.key|credentials\\.json)$/i;\nif (SENSITIVE.test(target) && (operation === 'READ' || operation === 'DELETE')) {\n  return [{ json: { ok: false, operation, path: relPath,\n    error: 'Archivo con secretos: lectura y borrado bloqueados. Decile al usuario que lo revise el mismo.' } }];\n}\n\nconst MAX_READ = 100 * 1024; // 100 KB\n\ntry {\n  switch (operation) {\n    case 'READ': {\n      const st = fs.statSync(target);\n      if (st.isDirectory()) {\n        return [{ json: { ok: false, operation, path: relPath, error: 'Es un directorio. Usar LIST.' } }];\n      }\n      if (st.size > MAX_READ) {\n        return [{ json: { ok: false, operation, path: relPath,\n          error: `Archivo demasiado grande (${st.size} bytes, maximo ${MAX_READ}). Usar ejecutar_comando con head/sed para leer un rango.` } }];\n      }\n      const data = fs.readFileSync(target, 'utf8');\n      return [{ json: { ok: true, operation, path: relPath, size: st.size,\n                        content: data.slice(0, 3500),\n                        truncated: data.length > 3500 } }];\n    }\n    case 'WRITE': {\n      if (!relPath) return [{ json: { ok: false, operation, path: relPath, error: 'Falta el campo path.' } }];\n      fs.mkdirSync(path.dirname(target), { recursive: true });\n      const existed = fs.existsSync(target);\n      fs.writeFileSync(target, content, 'utf8');\n      return [{ json: { ok: true, operation, path: relPath,\n                        bytes: Buffer.byteLength(content, 'utf8'),\n                        action: existed ? 'sobrescrito' : 'creado' } }];\n    }\n    case 'LIST': {\n      const entries = fs.readdirSync(target, { withFileTypes: true })\n        .filter(e => e.name !== 'node_modules' && e.name !== '.git')\n        .slice(0, 200)\n        .map(e => ({ name: e.name, type: e.isDirectory() ? 'dir' : 'file' }));\n      return [{ json: { ok: true, operation, path: relPath || '.', count: entries.length, entries } }];\n    }\n    case 'DELETE': {\n      const st = fs.statSync(target);\n      if (st.isDirectory()) {\n        return [{ json: { ok: false, operation, path: relPath,\n          error: 'Es un directorio. Por seguridad esta herramienta solo borra archivos sueltos.' } }];\n      }\n      fs.unlinkSync(target);\n      return [{ json: { ok: true, operation, path: relPath, action: 'eliminado' } }];\n    }\n    default:\n      return [{ json: { ok: false, operation, path: relPath,\n        error: `Operacion no reconocida: \"${operation}\". Usar READ, WRITE, LIST o DELETE.` } }];\n  }\n} catch (e) {\n  const msg = e.code === 'ENOENT' ? 'La ruta no existe.'\n            : e.code === 'EACCES' ? 'Permiso denegado sobre esa ruta.'\n            : e.message;\n  return [{ json: { ok: false, operation, path: relPath, error: msg } }];\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        0
+      ],
+      "id": "dbf59281-b5d0-4623-aff3-21046e15abbb",
+      "name": "Operar sobre Archivos"
+    },
+    {
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9a33ddd8-007f-4075-a532-938dddcaba96",
+              "name": "resultado",
+              "type": "string",
+              "value": "={{ JSON.stringify($json) }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        120,
+        0
+      ],
+      "id": "588adaa9-0431-460a-b971-295fef7ef479",
+      "name": "Return"
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Operar sobre Archivos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Operar sobre Archivos": {
+      "main": [
+        [
+          {
+            "node": "Return",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Montevideo"
+  },
+  "pinData": {},
+  "meta": {
+    "description": "Sub-workflow tool. Entradas: operation (READ|WRITE|LIST|DELETE), path (relativa al workspace), content (solo WRITE). Salida: JSON con ok y datos de la operacion. Confinado a /home/rodri/automatations, bloquea .env y claves."
+  }
+}

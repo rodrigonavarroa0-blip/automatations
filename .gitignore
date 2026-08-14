@@ -1,0 +1,12 @@
+# Variables de entorno y secretos
+.env
+.env.local
+*.log
+
+# Datos de n8n y workspaces temporales
+workspace_data/
+n8n_data/
+node_modules/
+
+# Archivos de sistema
+.DS_Store

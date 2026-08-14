@@ -1,0 +1,55 @@
+# ==============================================================================
+# Dockerfile.sandbox - Entorno Aislado y No-Root para Compilación y Pruebas
+# ==============================================================================
+FROM node:20-bookworm-slim
+
+# Evitar prompts interactivos durante la instalación
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV NODE_ENV=development
+
+# 1. Instalar Python 3, pip, Git, build essentials y utilidades seguras
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    python3-pip \
+    python3-venv \
+    git \
+    ca-certificates \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# 2. Configurar entorno virtual global para Python e instalar paquetes de pruebas comunes
+ENV VIRTUAL_ENV=/opt/venv
+RUN python3 -m venv $VIRTUAL_ENV
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+RUN pip install --no-cache-dir \
+    pytest \
+    pytest-cov \
+    pytest-asyncio \
+    pytest-mock \
+    flake8 \
+    black
+
+# 3. Instalar herramientas de pruebas y TypeScript globales para Node.js
+RUN npm install -g --no-audit --no-fund \
+    typescript \
+    ts-node \
+    jest \
+    vitest \
+    mocha \
+    chai
+
+# 4. Crear usuario y grupo sin privilegios administrativos (UID/GID 10001)
+RUN groupadd -g 10001 appgroup && \
+    useradd -u 10001 -g appgroup -m -s /bin/bash appuser
+
+# 5. Crear directorio de trabajo y fijar permisos estrictos
+WORKDIR /workspace
+RUN chown -R appuser:appgroup /workspace /opt/venv
+
+# 6. Cambiar permanentemente a usuario no-root
+USER appuser
+
+# 7. Entrypoint por defecto
+CMD ["/bin/bash"]

@@ -1,0 +1,114 @@
+{
+  "version": "2.0",
+  "generatedAt": "2026-08-14T08:55:00.000Z",
+  "categories": [
+    {
+      "name": "Automatizaciones & n8n",
+      "description": "Patrones de diseño de flujos, scripts JavaScript/Python en n8n, manejo de webhooks, APIs y expresiones",
+      "skills": [
+        {
+          "id": "n8n-workflow-patterns",
+          "name": "n8n Workflow Architectural Patterns",
+          "path": "Copia de n8n-skills-main/skills/n8n-workflow-patterns/SKILL.md",
+          "tags": ["n8n", "workflow", "automation", "webhook", "api", "pipeline", "etl", "batch"]
+        },
+        {
+          "id": "n8n-code-javascript",
+          "name": "n8n JavaScript & Node.js Execution",
+          "path": "Copia de n8n-skills-main/skills/n8n-code-javascript/SKILL.md",
+          "tags": ["n8n", "javascript", "code", "regex", "transform", "node.js", "data-manipulation"]
+        },
+        {
+          "id": "n8n-error-handling",
+          "name": "n8n Error Handling & Resilience",
+          "path": "Copia de n8n-skills-main/skills/n8n-error-handling/SKILL.md",
+          "tags": ["n8n", "error-handling", "retry", "fallback", "alerting", "circuit-breaker"]
+        },
+        {
+          "id": "n8n-agents",
+          "name": "n8n AI Agents & Tools Integration",
+          "path": "Copia de n8n-skills-main/skills/n8n-agents/SKILL.md",
+          "tags": ["n8n", "ai-agent", "tools", "memory", "llm-chain", "langchain"]
+        }
+      ]
+    },
+    {
+      "name": "Ciberseguridad & Defensive Coding",
+      "description": "Auditoría de código seguro, mitigación de vulnerabilidades OWASP, sandboxing, inyecciones y defensa de LLMs",
+      "skills": [
+        {
+          "id": "sec-threat-modeling",
+          "name": "Threat Modeling & Attack Surface Analysis",
+          "path": "Copia de agents/Anthropic-Cybersecurity-Skills-main/skills/performing-threat-modeling-with-owasp-threat-dragon/SKILL.md",
+          "tags": ["security", "threat-modeling", "risk-assessment", "precautions", "architecture-security"]
+        },
+        {
+          "id": "sec-api-security",
+          "name": "Secure API Design & Input Validation",
+          "path": "Copia de agents/Anthropic-Cybersecurity-Skills-main/skills/implementing-api-schema-validation-security/SKILL.md",
+          "tags": ["security", "api", "jwt", "auth", "validation", "sanitization", "rate-limiting"]
+        },
+        {
+          "id": "sec-prompt-injection-defense",
+          "name": "LLM Prompt Injection & Guardrails",
+          "path": "Copia de agents/Anthropic-Cybersecurity-Skills-main/skills/detecting-ai-model-prompt-injection-attacks/SKILL.md",
+          "tags": ["security", "prompt-injection", "llm-guardrails", "ai-security", "jailbreak-defense"]
+        },
+        {
+          "id": "sec-container-hardening",
+          "name": "Docker & Container Runtime Hardening",
+          "path": "Copia de agents/Anthropic-Cybersecurity-Skills-main/skills/hardening-docker-containers-for-production/SKILL.md",
+          "tags": ["security", "docker", "sandbox", "non-root", "container-isolation", "capabilities"]
+        },
+        {
+          "id": "sec-secret-management",
+          "name": "Secrets Scanning & Safe Credential Handling",
+          "path": "Copia de agents/Anthropic-Cybersecurity-Skills-main/skills/implementing-secret-scanning-with-gitleaks/SKILL.md",
+          "tags": ["security", "secrets", "api-keys", "credentials", "env-vars"]
+        }
+      ]
+    },
+    {
+      "name": "Frontend & UI Engineering",
+      "description": "Desarrollo moderno en React, TypeScript, Vite, diseño estético premium y buenas prácticas de componentes",
+      "skills": [
+        {
+          "id": "frontend-react-best-practices",
+          "name": "React & TypeScript Best Practices",
+          "path": "Copia de agents/skills/react-best-practices/SKILL.md",
+          "tags": ["frontend", "react", "typescript", "hooks", "state", "performance"]
+        },
+        {
+          "id": "frontend-design-aesthetics",
+          "name": "Modern Frontend Design & Aesthetics",
+          "path": "Copia de agents/skills/frontend-design/SKILL.md",
+          "tags": ["frontend", "css", "ui", "ux", "glassmorphism", "animations", "design-system"]
+        },
+        {
+          "id": "frontend-vite-tooling",
+          "name": "Vite Bundling & Tooling",
+          "path": "Copia de agents/skills/vite/SKILL.md",
+          "tags": ["frontend", "vite", "build", "bundler", "hmr", "dev-server"]
+        }
+      ]
+    },
+    {
+      "name": "Testing & QA Automation",
+      "description": "Estrategias de pruebas unitarias, integración, cobertura de código y mocking",
+      "skills": [
+        {
+          "id": "testing-jest-ts",
+          "name": "Jest & Vitest Unit Testing",
+          "path": "docker/Dockerfile.sandbox",
+          "tags": ["testing", "jest", "vitest", "unit-tests", "tdd", "mocking", "coverage"]
+        },
+        {
+          "id": "testing-pytest",
+          "name": "Pytest Automation Testing",
+          "path": "docker/Dockerfile.sandbox",
+          "tags": ["testing", "pytest", "python-tests", "fixtures", "mocking"]
+        }
+      ]
+    }
+  ]
+}

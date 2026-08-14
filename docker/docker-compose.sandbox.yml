@@ -1,0 +1,78 @@
+services:
+  # ----------------------------------------------------------------------------
+  # Servidor n8n (Orquestador de Eventos y Agente Autónomo)
+  # ----------------------------------------------------------------------------
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: n8n-orchestrator
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_USER:-admin}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_PASSWORD:-SecurePass123!}
+      - N8N_HOST=${N8N_HOST:-localhost}
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - NODE_ENV=production
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      - GENERIC_TIMEZONE=America/Santiago
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      # Habilitar ejecución de comandos controlados en el host/docker
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - NODE_FUNCTION_ALLOW_BUILTIN=child_process,fs,path,os
+      - NODE_FUNCTION_ALLOW_EXTERNAL=*
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=168
+      # Variables de Integración
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - TELEGRAM_ALLOWED_CHAT_ID=${TELEGRAM_ALLOWED_CHAT_ID}
+      - WORKSPACE_BASE_PATH=/data/workspace
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../workspace_data:/data/workspace
+      - /var/run/docker.sock:/var/run/docker.sock # Para lanzar contenedores sandbox efímeros
+    networks:
+      - n8n-internal-net
+
+  # ----------------------------------------------------------------------------
+  # Sandbox de Referencia (Plantilla para ejecuciones aisladas)
+  # ----------------------------------------------------------------------------
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile.sandbox
+    image: autonomous-dev-sandbox:latest
+    container_name: autonomous-dev-sandbox
+    profiles:
+      - donotstart
+    user: "10001:10001"
+    working_dir: /workspace
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2048M
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: false
+    tmpfs:
+      - /tmp:exec,mode=1777,size=256M
+    network_mode: "none" # Bloqueo total de red durante ejecución de pruebas
+    volumes:
+      - ../workspace_data:/workspace:rw
+
+volumes:
+  n8n_data:
+    driver: local
+
+networks:
+  n8n-internal-net:
+    driver: bridge
